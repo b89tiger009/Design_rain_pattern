@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <title>線上設計雨型(一日)與流量歷線計算系統 (精準排序版)</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body {
+            font-family: "Segoe UI", Microsoft JhengHei, sans-serif;
+            background-color: #f4f6f9;
+            color: #333;
+            margin: 0;
+            padding: 20px;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: #fff;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        h1, h2, h3 {
+            color: #2c3e50;
+            border-bottom: 2px solid #3498db;
+            padding-bottom: 8px;
+        }
+        .section {
+            margin-bottom: 40px;
+            padding: 20px;
+            background: #fafafa;
+            border-radius: 6px;
+            border-left: 5px solid #3498db;
+        }
+        .grid-2 {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            margin-bottom: 20px;
+        }
+        .form-group {
+            margin-bottom: 12px;
+        }
+        label {
+            display: inline-block;
+            width: 180px;
+            font-weight: bold;
+        }
+        input[type="number"], input[type="text"], textarea {
+            padding: 6px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            box-sizing: border-box;
+        }
+        textarea {
+            width: 100%;
+            height: 54px;
+            font-family: monospace;
+            resize: vertical;
+        }
+        button {
+            background-color: #3498db;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+            font-weight: bold;
+        }
+        button:hover {
+            background-color: #2980b9;
+        }
+        .table-container {
+            max-height: 450px;
+            overflow-y: auto;
+            margin-top: 15px;
+            border: 1px solid #ddd;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13px;
+            text-align: center;
+        }
+        th, td {
+            padding: 6px 4px;
+            border: 1px solid #ddd;
+        }
+        th {
+            background-color: #34495e;
+            color: white;
+            position: sticky;
+            top: 0;
+        }
+        tr:nth-child(even) { background-color: #f9f9f9; }
+        .highlight { background-color: #e8f4f8 !important; font-weight: bold; }
+        .chart-box {
+            background: #fff;
+            padding: 15px;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            margin-top: 15px;
+        }
+        .event-inputs-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 15px;
+        }
+        .event-row {
+            background: #fff;
+            padding: 10px;
+            border: 1px solid #e0e0e0;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>線上設計雨型(一日)與流量歷線計算工具</h1>
+    
+    <div class="section">
+        <h2>步驟一：降雨事件輸入與歷史雨量分析 (預留10場事件欄位)</h2>
+        <p>請於下方輸入各豪雨/颱風事件名稱，並貼上該事件 <b>24小時的雨量資料</b>（支援由 Excel 複製的逗號、空格或換行 CSV 格式）。未勾選或無資料的欄位將自動忽略。</p>
+        
+        <div id="eventInputsContainer" class="event-inputs-grid">
+            </div>
+        
+        <div style="margin-top: 20px;">
+            <button onclick="processAndPlotInput()">1. 解析雨量資料並繪製累計雨量百分比圖</button>
+        </div>
+
+        <div class="chart-box">
+            <h3>24小時歷史降雨事件「累計雨量百分比折線圖」 (隨選用事件動態變化)</h3>
+            <canvas id="cumRainPercentChart" style="max-height: 400px; width: 100%;"></canvas>
+        </div>
+    </div>
+
+    <div class="section">
+        <h2>步驟二 & 三：設計雨型重新排序成果與無維度直方圖</h2>
+        <div style="margin-bottom: 15px;">
+            <button onclick="calculateRainfallPattern()">2. 計算篩選事件之設計雨型 (全新排序邏輯)</button>
+        </div>
+        
+        <div class="grid-2">
+            <div>
+                <h3>設計雨型重新排序成果表</h3>
+                <div class="table-container">
+                    <table id="reorderTable">
+                        <thead>
+                            <tr>
+                                <th>t (hr)</th>
+                                <th>排序名次</th>
+                                <th>排序雨型平均百分比 P(%)</th>
+                                <th class="highlight">時雨量設計雨型 (%)</th>
+                            </tr>
+                        </thead>
+                        <tbody id="reorderBody">
+                            <tr><td colspan="4">請先執行上方計算</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div>
+                <div class="chart-box" style="margin-top:0;">
+                    <h3>設計雨型延時分配直方圖</h3>
+                    <canvas id="designRainChart" style="max-height: 380px; width: 100%;"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="section">
+        <h2>步驟四：集水區基本資料與單位歷線計算</h2>
+        <div class="grid-2">
+            <div>
+                <h3>基本輸入參數</h3>
+                <div class="form-group"><label>集水區面積 A (ha):</label><input type="number" id="paramA" value="2000"></div>
+                <div class="form-group"><label>集流時間 Tc (hr):</label><input type="number" id="paramTc" value="4.8" step="0.1"></div>
+                <div class="form-group"><label>總日雨量 (mm):</label><input type="number" id="paramTotalRain" value="500"></div>
+                <div class="form-group"><label>每小時推估入滲量 (mm):</label><input type="number" id="paramLoss" value="2"></div>
+                <div class="form-group"><label>計算時間步長 Δt (hr):</label><input type="number" id="paramDt" value="0.3" step="0.05"></div>
+                <div class="form-group"><label>轉換降雨延時 D (hr):</label><input type="number" id="paramD" value="4" step="0.5"></div>
+                <button onclick="calculateHydrograph()">3. 計算最終流量歷線</button>
+            </div>
+            <div>
+                <h3>三角形單位歷線推估結果摘要</h3>
+                <div id="triResult" style="line-height: 1.8; font-weight: bold; color: #2c3e50; background:#fff; padding:15px; border:1px solid #ddd; border-radius:4px;">
+                    點擊按鈕進行計算...
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="section">
+        <h2>步驟五：最終流量歷線計算成果表</h2>
+        <p>依據上述設計雨型扣除損失後之有效降雨量（Pe），與轉換後之單位歷線進行卷積（Convolution）計算所得：</p>
+        <div class="table-container" style="max-height: 400px;">
+            <table id="finalHydrographTable">
+                <thead>
+                    <tr>
+                        <th>時間 t (hr)</th>
+                        <th>設計雨型分配 (%)</th>
+                        <th>有效雨量 Pe (mm)</th>
+                        <th>單位歷線 U(D,t) (cms)</th>
+                        <th class="highlight">總流量 Q (cms)</th>
+                    </tr>
+                </thead>
+                <tbody id="finalHydrographBody">
+                    <tr><td colspan="5">暫無數據，請先執行上方計算。</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+</div>
+
+<script>
+// 預載 10 場欄位的預設資料
+let defaultEvents = [
+    { name: "71年安迪颱風", raw: "5.9,9.1,9.1,14.1,14.5,3.7,10.9,23.7,18.4,14.9,32.3,13.2,16.5,15.6,12.7,21.8,11.5,14.2,21.3,15.8,11.5,13.7,5.5,5.1", checked: true },
+    { name: "85年葛樂禮颱風", raw: "8,9.9,10.3,9.5,5.9,10.1,5.6,33.5,14.1,13.3,18.5,15.5,19.4,18.1,10.6,21.9,19.3,11.5,18,22,23,24.1,23.3,13.1", checked: true },
+    { name: "94年海棠颱風", raw: "4.3,1.4,5.1,2.9,1.7,2.6,1.9,0.7,10.7,5,2.1,3,5.1,7.9,8.3,10.4,12.9,9.1,10,3.7,1.4,1.4,1.1,1.4", checked: true },
+    { name: "96年0812暴雨", raw: "8.5,15.8,13.7,5.2,20,2.9,6.8,11.6,9,3.9,5.8,11.5,15,25.3,17.3,14,14.7,14.2,14.4,22,17.2,15.5,23.4,12.9", checked: true },
+    { name: "101年蘇拉颱風", raw: "21,4.6,10.1,3.1,6.5,9.3,22.7,21.7,11,4,1.4,24.6,14.5,15.8,10.4,13.9,20.1,20.7,14.6,13.9,14.2,11.4,21.1,12", checked: true },
+    { name: "歷史事件 06", raw: "", checked: false },
+    { name: "歷史事件 07", raw: "", checked: false },
+    { name: "歷史事件 08", raw: "", checked: false },
+    { name: "歷史事件 09", raw: "", checked: false },
+    { name: "歷史事件 10", raw: "", checked: false }
+];
+
+let parsedEventsData = []; 
+let globalDesignRainPattern = []; 
+
+let cumPercentChartInstance = null;
+let designChartInstance = null;
+
+// 指定交替區塊排列順序 (從1到24小時對應的目標儲存格位置)
+// 注意：對照表的時間為 1-based 小時，在程式陣列中對應 index 需要減 1
+const targetTimeOrder = [12,13,11,14,10,15,9,16,8,17,7,18,6,19,5,20,4,21,3,22,2,23,1,24];
+
+window.onload = function() {
+    renderEventInputs();
+    processAndPlotInput();
+};
+
+function renderEventInputs() {
+    const container = document.getElementById('eventInputsContainer');
+    container.innerHTML = '';
+    defaultEvents.forEach((ev, idx) => {
+        const div = document.createElement('div');
+        div.className = 'event-row';
+        div.innerHTML = `
+            <div style="display:flex; gap:10px; align-items:center; margin-bottom:5px;">
+                <input type="checkbox" id="chk_${idx}" ${ev.checked ? 'checked' : ''} style="transform: scale(1.1);" onchange="processAndPlotInput()">
+                <span style="font-weight:bold; color:#2980b9; font-size:14px;">選用</span>
+                <span style="margin-left:auto; font-size:13px;">名稱: <input type="text" id="name_${idx}" value="${ev.name}" style="width:140px; font-size:12px; padding:3px;"></span>
+            </div>
+            <textarea id="data_${idx}" placeholder="請貼上24小時雨量數據（可用逗號、空格或換行隔開）" style="font-size:12px;">${ev.raw}</textarea>
+        `;
+        container.appendChild(div);
+    });
+}
+
+function processAndPlotInput() {
+    parsedEventsData = [];
+    let chartDatasets = [];
+    const labels = Array.from({length: 25}, (_, i) => `${i}`); 
+
+    defaultEvents.forEach((_, idx) => {
+        const name = document.getElementById(`name_${idx}`).value || `事件 ${idx+1}`;
+        const rawText = document.getElementById(`data_${idx}`).value.trim();
+        const isChecked = document.getElementById(`chk_${idx}`).checked;
+        
+        if(!rawText) {
+            parsedEventsData.push({ name: name, hourly: new Array(24).fill(0), cumulativePercent: new Array(25).fill(0), total: 0, checked: false });
+            return;
+        }
+
+        let numArr = rawText.replace(/[\r\n\t]/g, ',').split(',').map(v => parseFloat(v.trim())).filter(v => !isNaN(v));
+        if(numArr.length < 24) {
+            while(numArr.length < 24) numArr.push(0);
+        }
+        numArr = numArr.slice(0, 24);
+
+        let total = numArr.reduce((a,b)=>a+b, 0);
+        
+        let cumSum = 0;
+        let cumPercentArr = [0]; 
+        numArr.forEach(v => {
+            cumSum += v;
+            cumPercentArr.push(total > 0 ? (cumSum / total) * 100 : 0);
+        });
+
+        parsedEventsData.push({ name: name, hourly: numArr, cumulativePercent: cumPercentArr, total: total, checked: isChecked });
+
+        if(isChecked && total > 0) {
+            chartDatasets.push({
+                label: name,
+                data: cumPercentArr,
+                borderColor: getRandomColor(idx),
+                borderWidth: 2.5,
+                fill: false,
+                tension: 0.1
+            });
+        }
+    });
+
+    if(cumPercentChartInstance) cumPercentChartInstance.destroy();
+    const ctx = document.getElementById('cumRainPercentChart').getContext('2d');
+    cumPercentChartInstance = new Chart(ctx, {
+        type: 'line',
+        data: { labels: labels, datasets: chartDatasets },
+        options: {
+            responsive: true,
+            scales: {
+                x: { title: { display: true, text: '延時 t (hr)' } },
+                y: { title: { display: true, text: '累計雨量百分比 (%)' }, min: 0, max: 100 }
+            }
+        }
+    });
+}
+
+// 核心計算：全新設計雨型重新排序推導
+function calculateRainfallPattern() {
+    // 同步並解析最新輸入數據
+    parsedEventsData.forEach((data, idx) => {
+        data.checked = document.getElementById(`chk_${idx}`).checked;
+        data.name = document.getElementById(`name_${idx}`).value;
+        const rawText = document.getElementById(`data_${idx}`).value.trim();
+        if(rawText) {
+            let numArr = rawText.replace(/[\r\n\t]/g, ',').split(',').map(v => parseFloat(v.trim())).filter(v => !isNaN(v));
+            while(numArr.length < 24) numArr.push(0);
+            data.hourly = numArr.slice(0, 24);
+            data.total = data.hourly.reduce((a,b)=>a+b, 0);
+        } else {
+            data.total = 0;
+        }
+    });
+
+    let selected = parsedEventsData.filter(d => d.checked && d.total > 0);
+    if(selected.length === 0) {
+        alert("請至少選用一場填有雨量資料的降雨事件！");
+        return;
+    }
+
+    // 1. 針對各場選用事件獨立將時雨量由大到小排序，並轉為百分比
+    let allSortedPercents = []; // 二維陣列 [事件數][24個名次百分比]
+    selected.forEach(ev => {
+        let sortedHourly = [...ev.hourly].sort((a, b) => b - a); // 由大到小排序
+        let percents = sortedHourly.map(v => ev.total > 0 ? (v / ev.total) * 100 : 0);
+        allSortedPercents.push(percents);
+    });
+
+    // 2. 計算各名次時雨量百分比的平均值
+    let avgSortedPercents = []; // 24格，代表第1大到第24大的平均百分比值
+    for(let rank=0; rank<24; rank++) {
+        let sum = 0;
+        for(let e=0; e<selected.length; e++) {
+            sum += allSortedPercents[e][rank];
+        }
+        avgSortedPercents.push(sum / selected.length);
+    }
+
+    // 3. 依照您規定的指定時間順序進行交替區塊排列
+    // 順序：12,13,11,14,10,15,9,16,8,17,7,18,6,19,5,20,4,21,3,22,2,23,1,24
+    // 意即：avgSortedPercents[0] (最大值) 要填入設計雨型第 12 小時的位置
+    let reorderedPattern = new Array(24).fill(0);
+    for(let rank=0; rank<24; rank++) {
+        let targetHour = targetTimeOrder[rank]; // 1-based 小時
+        reorderedPattern[targetHour - 1] = avgSortedPercents[rank]; // 填入對應陣列位置
+    }
+
+    globalDesignRainPattern = reorderedPattern;
+
+    // 4. 渲染全新成果表格
+    const body = document.getElementById('reorderBody');
+    body.innerHTML = '';
+    for(let t=1; t<=24; t++) {
+        const tr = document.createElement('tr');
+        // 尋找此小時在指定交替順序中是屬於第幾名
+        let rankIdx = targetTimeOrder.indexOf(t);
+        let rankName = `第 ${rankIdx + 1} 大`;
+        let sortedAvgVal = avgSortedPercents[rankIdx];
+
+        tr.innerHTML = `
+            <td>${t}</td>
+            <td>${rankName}</td>
+            <td>${sortedAvgVal.toFixed(2)}%</td>
+            <td class="highlight" style="background-color:#fff9e6; color:#2c3e50;">${reorderedPattern[t-1].toFixed(2)}%</td>
+        `;
+        body.appendChild(tr);
+    }
+
+    // 5. 繪製全新設計雨型延時分配直方圖
+    if(designChartInstance) designChartInstance.destroy();
+    const ctx = document.getElementById('designRainChart').getContext('2d');
+    designChartInstance = new Chart(ctx, {
+        type: 'bar',
+        data: {
+            labels: Array.from({length: 24}, (_, i) => `${i+1}`),
+            datasets: [{
+                label: '設計雨型每小時分配比率 (%)',
+                data: reorderedPattern,
+                backgroundColor: '#3498db',
+                borderColor: '#2980b9',
+                borderWidth: 1,
+                barPercentage: 1.0, 
+                categoryPercentage: 1.0
+            }]
+        },
+        options: {
+            responsive: true,
+            scales: {
+                x: { title: { display: true, text: '降雨時間延時 (hr)' } },
+                y: { title: { display: true, text: '時雨量設計雨型百分比 (%)' }, beginAtZero: true }
+            }
+        }
+    });
+}
+
+// 步驟四與五：歷線與卷積運算
+function calculateHydrograph() {
+    const A = parseFloat(document.getElementById('paramA').value);
+    const Tc = parseFloat(document.getElementById('paramTc').value);
+    const totalRain = parseFloat(document.getElementById('paramTotalRain').value);
+    const lossHr = parseFloat(document.getElementById('paramLoss').value);
+    const dt = parseFloat(document.getElementById('paramDt').value);
+    const D = parseFloat(document.getElementById('paramD').value);
+
+    if(!globalDesignRainPattern || globalDesignRainPattern.length === 0) {
+        alert("請先執行步驟二的設計雨型計算！");
+        return;
+    }
+
+    let D_actual = 0.6; 
+    let Tp = 3.0;
+    let Tb = 8.4;
+    let A_km2 = A / 100;
+    let Qp = (0.208 * A_km2) / Tp;
+    let total_volume_1mm = A_km2 * 1000000 * 0.001;
+    let tri_volume = 0.5 * Tb * 3600 * Qp;
+    let C_factor = total_volume_1mm / tri_volume;
+    let Qp_corrected = Qp * C_factor;
+
+    document.getElementById('triResult').innerHTML = `
+        實際採用 D: ${D_actual} hr <br>
+        洪峰時間 Tp: ${Tp} hr <br>
+        基流時間 Tb: ${Tb} hr <br>
+        修正後洪峰 Qp': ${Qp_corrected.toFixed(2)} cms <br>
+        體積修正係數 C: ${C_factor.toFixed(4)}
+    `;
+
+    function getTriUnitHydro(t) {
+        if (t < 0 || t > Tb) return 0;
+        if (t <= Tp) return (Qp_corrected / Tp) * t;
+        return Qp_corrected * (Tb - t) / (Tb - Tp);
+    }
+
+    let maxT = 72;
+    let tPoints = [];
+    let S_t = [];
+    for(let t=0; t<=maxT; t+=dt) {
+        let roundedT = Math.round(t*100)/100;
+        tPoints.push(roundedT);
+        let s_val = 0;
+        for(let k=0; roundedT - k*D_actual >= 0; k++) {
+            s_val += getTriUnitHydro(roundedT - k*D_actual);
+        }
+        S_t.push(s_val);
+    }
+
+    let U_D = [];
+    for(let i=0; i<tPoints.length; i++) {
+        let t = tPoints[i];
+        let t_minus_D = Math.round((t - D)*100)/100;
+        let s_t = S_t[i];
+        let s_t_minus_D = 0;
+        if(t_minus_D >= 0) {
+            let idx = tPoints.indexOf(t_minus_D);
+            if(idx !== -1) s_t_minus_D = S_t[idx];
+        }
+        U_D.push((D_actual / D) * (s_t - s_t_minus_D));
+    }
+
+    let Pe_hr = [];
+    for(let h=0; h<24; h++) {
+        let rain_mm = totalRain * (globalDesignRainPattern[h] / 100);
+        Pe_hr.push(Math.max(0, rain_mm - lossHr));
+    }
+
+    let Q_final = new Array(tPoints.length).fill(0);
+    for(let i=0; i<tPoints.length; i++) {
+        let t = tPoints[i];
+        let sumQ = 0;
+        for(let h=1; h<=24; h++) {
+            let delay = h - 1;
+            let lookUpT = Math.round((t - delay)*100)/100;
+            if(lookUpT >= 0) {
+                let uIdx = tPoints.indexOf(lookUpT);
+                if(uIdx !== -1) sumQ += (Pe_hr[h-1] / 10) * U_D[uIdx];
+            }
+        }
+        Q_final[i] = sumQ;
+    }
+
+    const finalBody = document.getElementById('finalHydrographBody');
+    finalBody.innerHTML = '';
+    for(let i=0; i<tPoints.length; i++) {
+        let t = tPoints[i];
+        let hrIdx = Math.floor(t);
+        if(hrIdx > 23) hrIdx = 23;
+        if(t <= 48 || Q_final[i] > 0.01) {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td>${t.toFixed(2)}</td>
+                <td>${globalDesignRainPattern[hrIdx].toFixed(2)}%</td>
+                <td>${Pe_hr[hrIdx].toFixed(2)}</td>
+                <td>${U_D[i].toFixed(2)}</td>
+                <td class="highlight" style="color:#c0392b;">${Q_final[i].toFixed(2)}</td>
+            `;
+            finalBody.appendChild(tr);
+        }
+    }
+}
+
+function getRandomColor(index) {
+    const colors = ['#e74c3c', '#2ecc71', '#9b59b6', '#f1c40f', '#1abc9c', '#e67e22', '#34495e', '#7f8c8d', '#2c3e50', '#16a085'];
+    return colors[index % colors.length];
+}
+</script>
+</body>
+</html>
